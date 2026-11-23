@@ -37,6 +37,8 @@ export default class CCServer {
   platform = "NO_PLATFORM";
   config: Config;
   isActive = false;
+  // 记录本次接收到的源文件，供 Vim 一次打开
+  sourceFiles: string[] = [];
   lastRequestTime = process.hrtime();
   constructor(config: Config) {
     this.config = config;
@@ -46,10 +48,14 @@ export default class CCServer {
       response.end("OK");
 
       const problemData: ProblemData = request.body;
+      // 模板使用原始标题和比赛名；后续的文件名清理不能影响模板内容。
+      const templateData = { ...problemData };
       problemData.name = Util.normalizeFileName(problemData.name);
       problemData.group = Util.normalizeFileName(problemData.group);
       this.contestName = problemData.group;
-      this.contestPath = Util.getContestPath(this.contestName, this.config);
+      // 启用当前目录模式时，直接使用运行 cpb clone 的目录
+      this.contestPath = this.config.cloneInCurrentDir ? process.cwd() : Util.getContestPath(this.contestName, this.config);
+      //this.contestPath = Util.getContestPath(this.contestName, this.config);
       if (!fs.existsSync(this.contestPath)) fs.mkdirSync(this.contestPath, { recursive: true });
       if (this.config.createContestPlatformDirectory) {
         let [platform, contestName] = problemData.group.split("-").map((str) => str.trim());
@@ -65,7 +71,7 @@ export default class CCServer {
       }
 
       const contestPath = config.cloneInCurrentDir
-        ? this.contestName
+        ? process.cwd()
         : this.config.createContestPlatformDirectory
           ? Path.join(this.config.contestsDirectory, this.platform, this.contestName)
           : Path.join(this.config.contestsDirectory, problemData.group);
@@ -73,11 +79,25 @@ export default class CCServer {
       const FilesPathNoExtension = `${Path.join(contestPath, problemData.name)}`;
       const extension = `.${config.preferredLang}`;
       const filePath = `${FilesPathNoExtension}${extension}`;
-      SourceFileCreator.create(filePath, config, false, problemData.timeLimit, problemData.url);
+      SourceFileCreator.create(
+        filePath,
+        config,
+        false,
+        problemData.timeLimit,
+        problemData.url,
+        templateData
+      );
       problemData.tests.forEach((testcase, idx) => {
         fs.writeFileSync(Tester.getInputPath(filePath, idx + 1), testcase.input);
         fs.writeFileSync(Tester.getAnswerPath(filePath, idx + 1), testcase.output);
       });
+      // 使用绝对路径，避免打开文件时受到工作目录影响
+      const absoluteFilePath = Path.resolve(filePath);
+
+      // 同一道题重复发送时，只记录一次
+      if (this.sourceFiles.indexOf(absoluteFilePath) === -1) {
+          this.sourceFiles.push(absoluteFilePath);
+      }
       const tcLen = problemData.tests.length;
       console.log(`-> ${problemData.tests.length} Testcase${tcLen == 1 ? "" : "s"}`);
       console.log("-------------");
@@ -104,13 +124,30 @@ export default class CCServer {
         if (serverRef) serverRef.close();
         clearInterval(interval);
         const contestPath = this.config.cloneInCurrentDir
-          ? this.contestName
+          ? process.cwd()
           : this.config.createContestPlatformDirectory
             ? Path.join(this.config.contestsDirectory, this.platform, this.contestName)
             : Path.join(this.config.contestsDirectory, this.contestName);
         console.log("\n\t    DONE!\n");
         console.log(`The path to your contest folder is: "${this.contestPath}"`);
         console.log("\n\tHappy Coding!\n");
+        // 接收完成后，在当前终端用多个标签页打开源文件
+        if (this.config.editor === "vim" && this.sourceFiles.length > 0) {
+            const vimResult = spawnSync(
+                "vim",
+                ["-p", "--", ...this.sourceFiles],
+                { stdio: "inherit" }
+            );
+
+            if (vimResult.error) {
+                console.error("启动 Vim 失败：" + vimResult.error.message);
+                exit(1);
+            }
+
+            // Vim 退出后，cpb 也退出，避免继续执行原有编辑器启动逻辑
+            exit(vimResult.status === null ? 1 : vimResult.status);
+        }
+
         const command = getEditorCommand(this.config.editor, this.contestPath);
         if (command) {
           const newTerminalExec = spawn(command, { shell: true, detached: true, stdio: "ignore" });

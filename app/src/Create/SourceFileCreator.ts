@@ -24,10 +24,19 @@ import { buildLaunchCommand } from './BuildLaunchCommand';
 import chalk from "chalk";
 import { spawn, spawnSync } from "child_process";
 import { exit } from "process";
+import ProblemData from "../Types/ProblemData";
+import TemplateRenderer from "./TemplateRenderer";
 
 export default class SourceFileCreator {
   // The flag determines whether to open the file right after creating it, or not
-  static create(filePath: string, config: Config, openTerminal: boolean, timeLimitInMS = 3000, problemUrl?: string): void {
+  static create(
+    filePath: string,
+    config: Config,
+    openTerminal: boolean,
+    timeLimitInMS = 3000,
+    problemUrl?: string,
+    problemData: Partial<ProblemData> = {}
+  ): void {
     const absoluteFilePath = Path.isAbsolute(filePath) 
       ? filePath 
       : Path.resolve(process.cwd(), filePath);
@@ -51,10 +60,11 @@ export default class SourceFileCreator {
         match[0][1],
         match[0][idx - 1],
         timeLimitInMS,
-        problemUrl
+        problemUrl,
+        problemData
       );
     } else {
-      this.createSingle(absoluteFilePath, config, timeLimitInMS, problemUrl);
+      this.createSingle(absoluteFilePath, config, timeLimitInMS, problemUrl, problemData);
     }
 
     if (openTerminal) {
@@ -85,30 +95,27 @@ export default class SourceFileCreator {
     filePath: string,
     config: Config,
     timeLimitInMS = 3000,
-    problemUrl?: string
+    problemUrl?: string,
+    problemData: Partial<ProblemData> = {}
   ): void {
     const langExtension = Util.getExtensionName(filePath);
     const filename = Util.normalizeFileName(Path.basename(filePath));
     filePath = Path.join(Path.dirname(filePath), filename);
-    let template = "";
-    const commentString = Util.getCommentString(langExtension, config);
-    if (commentString) {
-      template += `${commentString} time-limit: ${timeLimitInMS}\n`;
-      if (problemUrl) {
-        template += `${commentString} problem-url: ${problemUrl}\n`;
-      }
-    }
-    const langConfig = config.languages[langExtension];
-    if (langConfig?.template) {
-      template += fs.readFileSync(langConfig.template).toString();
+    if (fs.existsSync(filePath)) {
+      console.info("Source file", filename, "already existed.");
+      return;
     }
 
-    if (!fs.existsSync(filePath)) {
-      fs.writeFileSync(filePath, template);
-      console.info("Source file", filename, "created.");
-    } else {
-      console.info("Source file", filename, "already existed.");
-    }
+    const langConfig = config.languages[langExtension];
+    const template = langConfig?.template ? fs.readFileSync(langConfig.template, "utf8") : "";
+    const rendered = TemplateRenderer.render(template, filePath, {
+      timeLimit: timeLimitInMS,
+      url: problemUrl,
+      ...problemData
+    });
+
+    fs.writeFileSync(filePath, rendered, "utf8");
+    console.info("Source file", filename, "created.");
   }
 
   static createMultiple(
@@ -117,7 +124,8 @@ export default class SourceFileCreator {
     start: string,
     end: string,
     timeLimitInMS = 3000,
-    problemUrl?: string
+    problemUrl?: string,
+    problemData: Partial<ProblemData> = {}
   ): void {
     if (start.length != 1 || end.length != 1) {
       throw new Error("incorrect format of start or end, it should be a single character");
@@ -134,7 +142,7 @@ export default class SourceFileCreator {
       filePaths.push(Path.join(dirname, String.fromCharCode(i) + extension));
     }
     for (filePath of filePaths) {
-      SourceFileCreator.createSingle(filePath, config, timeLimitInMS, problemUrl);
+      SourceFileCreator.createSingle(filePath, config, timeLimitInMS, problemUrl, problemData);
     }
   }
 }

@@ -21,7 +21,7 @@
   "scripts": {
     "start": "npm run build && node dist/index.js test -h",
     "start:dev": "nodemon",
-    "build": "rimraf ./dist && ttsc",
+    "build": "rimraf ./dist && ttsc && chmod u+x dist/src/index.js",
     "install:dev": "npm run build && npm uninstall cpbooster -g && npm install -g",
     "test": "jest",
     "lint": "eslint . --ext .ts",
