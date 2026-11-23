@@ -1,0 +1,476 @@
+diff --git a/app/TEMPLATE_VARIABLES.md b/app/TEMPLATE_VARIABLES.md
+new file mode 100644
+index 0000000..61481c5
+--- /dev/null
++++ b/app/TEMPLATE_VARIABLES.md
+@@ -0,0 +1,43 @@
++# 模板变量
++
++源文件内容完全由 `languages.<语言>.template` 指定的模板决定。创建文件时替换 CPH 风格的 `$变量名$`；不再自动添加 `time-limit`、`problem-url` 或其他文件头。未配置模板时创建空文件；已有文件不会覆盖。
++
++| 变量 | 含义 |
++| --- | --- |
++| `$date$` | 本机日期，`YYYY-MM-DD` |
++| `$time$` | 本机时间，`HH:MM:SS` |
++| `$datetime$` | 本机日期与时间，`YYYY-MM-DD HH:MM:SS` |
++| `$name$`、`$title$` | 原始题目标题，保留空格、中文和标点；本地创建时回退为不带扩展名的文件名 |
++| `$url$` | 题目链接，缺失时为空 |
++| `$group$` | 原始比赛或题组名称，缺失时为空 |
++| `$timeLimit$` | 时间限制，单位毫秒；本地创建默认 `3000` |
++| `$memoryLimit$` | 内存限制，单位 MB；缺失时为空 |
++| `$filename$` | 源文件名，包含扩展名 |
++| `$basename$` | 源文件名，不包含扩展名 |
++| `$filepath$` | 源文件绝对路径 |
++
++此外，可直接使用 Competitive Companion JSON 中的其他顶层字段，例如 `$interactive$`、`$testType$`。数值和布尔值完整输出，对象和数组输出为 JSON。未知变量原样保留；同一个变量的所有出现位置都会替换。替换值不会被再次当作模板处理。使用 `$$` 输出字面量 `$`，例如 `$$date$$` 输出 `$date$`。
++
++## C++ 模板示例
++
++```cpp
++// TODO $date$
++// TAG #1
++// $title$
++// time-limit: $timeLimit$
++// problem-url: $url$
++// Created: $datetime$
++#include <bits/stdc++.h>
++using namespace std;
++
++int main() {
++    ios::sync_with_stdio(false);
++    cin.tie(nullptr);
++
++    return 0;
++}
++```
++
++`cpb create` 和 `cpb clone` 共用渲染逻辑。原版测试器仍通过 `time-limit:` 注释读取时间限制；提交功能仍通过 `problem-url:` 注释读取 URL。需要这些功能时，在模板中保留示例里的两行，也可以自行调整它们的位置。若省略 `time-limit:`，测试器使用默认 3000 毫秒；若省略 `problem-url:`，提交时需显式提供 URL。
++
++日期和时间来自运行 cpb 的机器本地时区，单个文件内所有日期时间变量使用同一时间点。
+diff --git a/app/src/Clone/CCServer.ts b/app/src/Clone/CCServer.ts
+index 773323e..87152df 100644
+--- a/app/src/Clone/CCServer.ts
++++ b/app/src/Clone/CCServer.ts
+@@ -46,6 +46,8 @@ export default class CCServer {
+       response.end("OK");
+ 
+       const problemData: ProblemData = request.body;
++      // 模板使用原始标题和比赛名；后续的文件名清理不能影响模板内容。
++      const templateData = { ...problemData };
+       problemData.name = Util.normalizeFileName(problemData.name);
+       problemData.group = Util.normalizeFileName(problemData.group);
+       this.contestName = problemData.group;
+@@ -73,7 +75,14 @@ export default class CCServer {
+       const FilesPathNoExtension = `${Path.join(contestPath, problemData.name)}`;
+       const extension = `.${config.preferredLang}`;
+       const filePath = `${FilesPathNoExtension}${extension}`;
+-      SourceFileCreator.create(filePath, config, false, problemData.timeLimit, problemData.url);
++      SourceFileCreator.create(
++        filePath,
++        config,
++        false,
++        problemData.timeLimit,
++        problemData.url,
++        templateData
++      );
+       problemData.tests.forEach((testcase, idx) => {
+         fs.writeFileSync(Tester.getInputPath(filePath, idx + 1), testcase.input);
+         fs.writeFileSync(Tester.getAnswerPath(filePath, idx + 1), testcase.output);
+diff --git a/app/src/Clone/__tests__/TemplateMetadata.test.ts b/app/src/Clone/__tests__/TemplateMetadata.test.ts
+new file mode 100644
+index 0000000..4c703f9
+--- /dev/null
++++ b/app/src/Clone/__tests__/TemplateMetadata.test.ts
+@@ -0,0 +1,61 @@
++import * as fs from "fs";
++import * as http from "http";
++import * as os from "os";
++import * as Path from "path";
++import { AddressInfo } from "net";
++import Config from "../../Config/Config";
++import CCServer from "../CCServer";
++
++describe("Companion template metadata", () => {
++  it("keeps the full title and group before normalizing the output filename", async () => {
++    const directory = fs.mkdtempSync(Path.join(os.tmpdir(), "cpb-companion-"));
++    const config = new Config();
++    config.contestsDirectory = directory;
++    config.createContestPlatformDirectory = false;
++    config.languages.cpp!.template = Path.join(directory, "template.cpp");
++    fs.writeFileSync(config.languages.cpp!.template, "$title$\n$group$\n$url$\n$memoryLimit$\n");
++    const companion = new CCServer(config);
++    const server = companion.app.listen(0, "127.0.0.1");
++    try {
++      await new Promise<void>((resolve) => server.once("listening", resolve));
++      const port = (server.address() as AddressInfo).port;
++      await new Promise<void>((resolve, reject) => {
++        const request = http.request(
++          {
++            hostname: "127.0.0.1",
++            port,
++            path: "/",
++            method: "POST",
++            headers: { "Content-Type": "application/json" }
++          },
++          (response) => {
++            response.resume();
++            response.on("end", resolve);
++            response.on("error", reject);
++          }
++        );
++        request.on("error", reject);
++        request.end(
++          JSON.stringify({
++            name: "A - 标题 With Spaces",
++            group: "AtCoder - ABC 485",
++            url: "https://example.com/a",
++            timeLimit: 2000,
++            memoryLimit: 1024,
++            tests: []
++          })
++        );
++      });
++      const source = fs.readdirSync(companion.contestPath).find((file) => file.endsWith(".cpp"))!;
++      expect(source).not.toBe("A - 标题 With Spaces.cpp");
++      expect(fs.readFileSync(Path.join(companion.contestPath, source), "utf8")).toBe(
++        "A - 标题 With Spaces\nAtCoder - ABC 485\nhttps://example.com/a\n1024\n"
++      );
++    } finally {
++      await new Promise<void>((resolve, reject) =>
++        server.close((error) => (error ? reject(error) : resolve()))
++      );
++      fs.rmdirSync(directory, { recursive: true });
++    }
++  });
++});
+diff --git a/app/src/Create/SourceFileCreator.ts b/app/src/Create/SourceFileCreator.ts
+index 9168f98..edce57a 100644
+--- a/app/src/Create/SourceFileCreator.ts
++++ b/app/src/Create/SourceFileCreator.ts
+@@ -24,10 +24,19 @@ import { buildLaunchCommand } from './BuildLaunchCommand';
+ import chalk from "chalk";
+ import { spawn, spawnSync } from "child_process";
+ import { exit } from "process";
++import ProblemData from "../Types/ProblemData";
++import TemplateRenderer from "./TemplateRenderer";
+ 
+ export default class SourceFileCreator {
+   // The flag determines whether to open the file right after creating it, or not
+-  static create(filePath: string, config: Config, openTerminal: boolean, timeLimitInMS = 3000, problemUrl?: string): void {
++  static create(
++    filePath: string,
++    config: Config,
++    openTerminal: boolean,
++    timeLimitInMS = 3000,
++    problemUrl?: string,
++    problemData: Partial<ProblemData> = {}
++  ): void {
+     const absoluteFilePath = Path.isAbsolute(filePath) 
+       ? filePath 
+       : Path.resolve(process.cwd(), filePath);
+@@ -51,10 +60,11 @@ export default class SourceFileCreator {
+         match[0][1],
+         match[0][idx - 1],
+         timeLimitInMS,
+-        problemUrl
++        problemUrl,
++        problemData
+       );
+     } else {
+-      this.createSingle(absoluteFilePath, config, timeLimitInMS, problemUrl);
++      this.createSingle(absoluteFilePath, config, timeLimitInMS, problemUrl, problemData);
+     }
+ 
+     if (openTerminal) {
+@@ -85,30 +95,27 @@ export default class SourceFileCreator {
+     filePath: string,
+     config: Config,
+     timeLimitInMS = 3000,
+-    problemUrl?: string
++    problemUrl?: string,
++    problemData: Partial<ProblemData> = {}
+   ): void {
+     const langExtension = Util.getExtensionName(filePath);
+     const filename = Util.normalizeFileName(Path.basename(filePath));
+     filePath = Path.join(Path.dirname(filePath), filename);
+-    let template = "";
+-    const commentString = Util.getCommentString(langExtension, config);
+-    if (commentString) {
+-      template += `${commentString} time-limit: ${timeLimitInMS}\n`;
+-      if (problemUrl) {
+-        template += `${commentString} problem-url: ${problemUrl}\n`;
+-      }
++    if (fs.existsSync(filePath)) {
++      console.info("Source file", filename, "already existed.");
++      return;
+     }
++
+     const langConfig = config.languages[langExtension];
+-    if (langConfig?.template) {
+-      template += fs.readFileSync(langConfig.template).toString();
+-    }
++    const template = langConfig?.template ? fs.readFileSync(langConfig.template, "utf8") : "";
++    const rendered = TemplateRenderer.render(template, filePath, {
++      timeLimit: timeLimitInMS,
++      url: problemUrl,
++      ...problemData
++    });
+ 
+-    if (!fs.existsSync(filePath)) {
+-      fs.writeFileSync(filePath, template);
+-      console.info("Source file", filename, "created.");
+-    } else {
+-      console.info("Source file", filename, "already existed.");
+-    }
++    fs.writeFileSync(filePath, rendered, "utf8");
++    console.info("Source file", filename, "created.");
+   }
+ 
+   static createMultiple(
+@@ -117,7 +124,8 @@ export default class SourceFileCreator {
+     start: string,
+     end: string,
+     timeLimitInMS = 3000,
+-    problemUrl?: string
++    problemUrl?: string,
++    problemData: Partial<ProblemData> = {}
+   ): void {
+     if (start.length != 1 || end.length != 1) {
+       throw new Error("incorrect format of start or end, it should be a single character");
+@@ -134,7 +142,7 @@ export default class SourceFileCreator {
+       filePaths.push(Path.join(dirname, String.fromCharCode(i) + extension));
+     }
+     for (filePath of filePaths) {
+-      SourceFileCreator.createSingle(filePath, config, timeLimitInMS, problemUrl);
++      SourceFileCreator.createSingle(filePath, config, timeLimitInMS, problemUrl, problemData);
+     }
+   }
+ }
+diff --git a/app/src/Create/TemplateRenderer.ts b/app/src/Create/TemplateRenderer.ts
+new file mode 100644
+index 0000000..33f87e4
+--- /dev/null
++++ b/app/src/Create/TemplateRenderer.ts
+@@ -0,0 +1,45 @@
++import * as Path from "path";
++import ProblemData from "../Types/ProblemData";
++
++/** 按 CPH 的 $variable$ 格式替换模板；文件布局完全由模板决定。 */
++export default class TemplateRenderer {
++  static render(
++    template: string,
++    filePath: string,
++    problem: Partial<ProblemData> = {},
++    now = new Date()
++  ): string {
++    const pad = (value: number): string => (value < 10 ? "0" : "") + value;
++    // 使用本机日期、时间；不使用会转为 UTC 的 toISOString()。
++    const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
++    const time = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
++    const filename = Path.basename(filePath);
++    const basename = Path.basename(filePath, Path.extname(filePath));
++    const values: Record<string, unknown> = {
++      ...problem,
++      name: problem.name || basename,
++      title: problem.name || basename,
++      url: problem.url || "",
++      group: problem.group || "",
++      timeLimit: problem.timeLimit === undefined ? 3000 : problem.timeLimit,
++      memoryLimit: problem.memoryLimit === undefined ? "" : problem.memoryLimit,
++      date,
++      time,
++      datetime: `${date} ${time}`,
++      filename,
++      basename,
++      filepath: Path.resolve(filePath)
++    };
++
++    // 一次扫描替换所有出现位置。回调返回原值，避免 $&、$1 等被再次解释。
++    // $$ 表示一个字面量 $；未知变量保留，方便发现拼写错误。
++    return template.replace(/\$\$|\$([A-Za-z_][A-Za-z0-9_]*)\$/g, (match, key: string) => {
++      if (match === "$$") return "$";
++      if (!Object.prototype.hasOwnProperty.call(values, key)) return match;
++      const value = values[key];
++      if (value === undefined || value === null) return "";
++      if (typeof value === "object") return JSON.stringify(value);
++      return String(value);
++    });
++  }
++}
+diff --git a/app/src/Create/__tests__/SourceFileCreator.test.ts b/app/src/Create/__tests__/SourceFileCreator.test.ts
+new file mode 100644
+index 0000000..72f988b
+--- /dev/null
++++ b/app/src/Create/__tests__/SourceFileCreator.test.ts
+@@ -0,0 +1,66 @@
++import * as fs from "fs";
++import * as os from "os";
++import * as Path from "path";
++import Config from "../../Config/Config";
++import SourceFileCreator from "../SourceFileCreator";
++
++describe("template-driven source creation", () => {
++  let directory: string;
++  let config: Config;
++
++  beforeEach(() => {
++    directory = fs.mkdtempSync(Path.join(os.tmpdir(), "cpb-template-"));
++    config = new Config();
++    const lang = config.languages.cpp!;
++    lang.template = Path.join(directory, "template.cpp");
++    fs.writeFileSync(lang.template, "// $name$\n// $url$\n// $timeLimit$\n$filename$\n");
++    jest.spyOn(console, "info").mockImplementation(() => undefined);
++  });
++
++  afterEach(() => {
++    jest.restoreAllMocks();
++    fs.rmdirSync(directory, { recursive: true });
++  });
++
++  it("renders metadata through the public create entry point without prepending headers", () => {
++    const filePath = Path.join(directory, "a.cpp");
++    SourceFileCreator.create(filePath, config, false, 2000, "https://example.com/a", {
++      name: "A - 原始标题"
++    });
++    expect(fs.readFileSync(filePath, "utf8")).toBe(
++      "// A - 原始标题\n// https://example.com/a\n// 2000\na.cpp\n"
++    );
++  });
++
++  it("renders each file's own name when creating a range", () => {
++    SourceFileCreator.create(Path.join(directory, "{a-c}.cpp"), config, false);
++    for (const name of ["a", "b", "c"]) {
++      expect(fs.readFileSync(Path.join(directory, `${name}.cpp`), "utf8")).toBe(
++        `// ${name}\n// \n// 3000\n${name}.cpp\n`
++      );
++    }
++  });
++
++  it("never modifies an existing source file", () => {
++    const filePath = Path.join(directory, "a.cpp");
++    fs.writeFileSync(filePath, "// 已有解题代码\n");
++    fs.unlinkSync(config.languages.cpp!.template);
++    SourceFileCreator.create(filePath, config, false);
++    expect(fs.readFileSync(filePath, "utf8")).toBe("// 已有解题代码\n");
++  });
++
++  it("creates an empty file when no template is configured", () => {
++    config.languages.cpp!.template = "";
++    const filePath = Path.join(directory, "a.cpp");
++    SourceFileCreator.create(filePath, config, false, 2000, "https://example.com/a");
++    expect(fs.readFileSync(filePath, "utf8")).toBe("");
++  });
++
++  it("leaves a plain template exactly as written", () => {
++    const template = "#include <bits/stdc++.h>\r\nint main() {}\r\n";
++    fs.writeFileSync(config.languages.cpp!.template, template);
++    const filePath = Path.join(directory, "a.cpp");
++    SourceFileCreator.create(filePath, config, false);
++    expect(fs.readFileSync(filePath, "utf8")).toBe(template);
++  });
++});
+diff --git a/app/src/Create/__tests__/TemplateRenderer.test.ts b/app/src/Create/__tests__/TemplateRenderer.test.ts
+new file mode 100644
+index 0000000..6a0f3f5
+--- /dev/null
++++ b/app/src/Create/__tests__/TemplateRenderer.test.ts
+@@ -0,0 +1,78 @@
++import * as Path from "path";
++import TemplateRenderer from "../TemplateRenderer";
++
++describe("CPH template variables", () => {
++  const now = new Date(2026, 0, 2, 3, 4, 5);
++  const filePath = Path.resolve("练习", "a.cpp");
++
++  it("formats local date and time with leading zeroes", () => {
++    expect(TemplateRenderer.render("$date$|$time$|$datetime$", filePath, {}, now)).toBe(
++      "2026-01-02|03:04:05|2026-01-02 03:04:05"
++    );
++  });
++
++  it("preserves the original Unicode title, group and literal dollar sequences", () => {
++    const name = "A - 标题 $& $1 $date$ \\ path";
++    const problem = { name, group: "AtCoder - ABC 485", url: "https://example.com/?q=$&" };
++    expect(TemplateRenderer.render("$name$\n$title$\n$group$\n$url$", filePath, problem, now)).toBe(
++      `${name}\n${name}\n${problem.group}\n${problem.url}`
++    );
++  });
++
++  it("replaces every occurrence without changing unrelated template contents", () => {
++    expect(
++      TemplateRenderer.render("\r\n$date$ $date$\r\nint main() {}\r\n", filePath, {}, now)
++    ).toBe("\r\n2026-01-02 2026-01-02\r\nint main() {}\r\n");
++  });
++
++  it("exposes numeric and boolean Companion fields without truncation", () => {
++    expect(
++      TemplateRenderer.render(
++        "$timeLimit$ $memoryLimit$ $interactive$",
++        filePath,
++        {
++          timeLimit: 2000,
++          memoryLimit: 0,
++          interactive: false
++        },
++        now
++      )
++    ).toBe("2000 0 false");
++  });
++
++  it("serializes object and array fields as complete JSON", () => {
++    expect(
++      TemplateRenderer.render(
++        "$input$ $tests$",
++        filePath,
++        {
++          input: { type: "stdin" },
++          tests: [{ input: "1\n", output: "2\n" }]
++        },
++        now
++      )
++    ).toBe('{"type":"stdin"} [{"input":"1\\n","output":"2\\n"}]');
++  });
++
++  it("provides useful defaults for local file creation", () => {
++    expect(
++      TemplateRenderer.render(
++        "$name$|$title$|$filename$|$basename$|$filepath$|$url$|$group$|$memoryLimit$|$timeLimit$",
++        filePath,
++        {},
++        now
++      )
++    ).toBe(`a|a|a.cpp|a|${filePath}||||3000`);
++  });
++
++  it("keeps unknown and inherited property names unchanged", () => {
++    const template = "$unknown$ $constructor$ $toString$ $__proto__$";
++    expect(TemplateRenderer.render(template, filePath, {}, now)).toBe(template);
++  });
++
++  it("supports literal dollars and escaped placeholders", () => {
++    expect(TemplateRenderer.render("$$ $$date$$ $date$", filePath, {}, now)).toBe(
++      "$ $date$ 2026-01-02"
++    );
++  });
++});
+diff --git a/app/templates/main.cpp b/app/templates/main.cpp
+new file mode 100644
+index 0000000..8b73f91
+--- /dev/null
++++ b/app/templates/main.cpp
+@@ -0,0 +1,15 @@
++// TODO $date$
++// TAG #1
++// $title$
++// time-limit: $timeLimit$
++// problem-url: $url$
++// Created: $datetime$
++#include <bits/stdc++.h>
++using namespace std;
++
++int main() {
++    ios::sync_with_stdio(false);
++    cin.tie(nullptr);
++
++    return 0;
++}
