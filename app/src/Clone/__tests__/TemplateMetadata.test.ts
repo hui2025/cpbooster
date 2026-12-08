@@ -6,6 +6,8 @@ import { AddressInfo } from "net";
 import Config from "../../Config/Config";
 import CCServer from "../CCServer";
 
+const rimraf: { sync(path: string): void } = require("rimraf");
+
 describe("Companion template metadata", () => {
   it("keeps the full title and group before normalizing the output filename", async () => {
     const directory = fs.mkdtempSync(Path.join(os.tmpdir(), "cpb-companion-"));
@@ -55,7 +57,7 @@ describe("Companion template metadata", () => {
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve()))
       );
-      fs.rmdirSync(directory, { recursive: true });
+      rimraf.sync(directory);
     }
   });
 });

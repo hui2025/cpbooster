@@ -41,7 +41,7 @@
    - `cpb submit mycode.cpp` submits your file to the corresponding judge.
 1. open your preferred editor in the contest directory immediately after cloning it. See [Editors](https://searleser97.github.io/cpbooster/docs/configuration/#editor-string)
 
-1. **Create** source files with corresponding template loaded
+1. **Create** source files with corresponding template loaded. In an interactive terminal, `cpb c test.cpp` opens the source in Vim. A file range opens in Vim tabs.
    - `cpb create a.py` creates single file with corresponding template loaded based on file extension
    - `cpb create {a..n}.cpp` creates multiple consecutive files from "a.cpp" to "n.cpp"
    - `cpb create {a...n}.cpp` same as previous command (Any amount of dots greater than 1 work)
@@ -58,10 +58,12 @@
 ## How to Contribute
 
 1. Fork this repository and clone it locally: `git clone https://github.com/{yourUsername}/cpbooster`
-2. `cd` (change directory) to `cpbooster` repo directory
-3. Install dependencies: run `npm install`
-4. Install `cpbooster` from source: `npm run install:dev`
-5. Make code changes
+2. Run `cd cpbooster/app` to enter the CLI package.
+3. Install locked dependencies with `npm ci`.
+4. Run `npm start -- --help` to build and launch the CLI locally.
+5. Run `npm pack` to build an installable archive, then install it with `npm install -g ./cpbooster-2.6.6.tgz`. Check the installed command with `cpb --version`.
+
+Set `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` when installing dependencies if you only need the local commands. Online judge login and submission require Playwright's Chromium.
 
 ### Before making a Pull Request
 
@@ -75,7 +77,6 @@
 
 ## Future Updates (work not started yet, you can contribute by coding any of these features)
 
-- add `--here` option to `cpb clone` to clone testcases in current directory
 - Add Memory Limit Exceeded Veredict (using `gnu-time` as `/usr/bin/time -f '%M' ./program`, can't use `ps` due to lack of precision.
 See https://stackoverflow.com/a/131346/13079132)
 - Add the possibility to test interactive problems
@@ -85,7 +86,6 @@ See https://stackoverflow.com/a/131346/13079132)
 - Fully support windows CMD.
 - Add support for `NODE_ENV` in compile/debug command for debugging purposes.
 - Refactor `DebugOne` and `DebugWithUserInput` functions.
-- Open editor in created file right after executing `cpb create <filename>.<ext>`
 - Add option per file type/language to not prepend the `// time-limit: xxx` comment on top of a file of specific type/language.
 - Solve TODOs in code.
 

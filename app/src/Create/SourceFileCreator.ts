@@ -52,9 +52,10 @@ export default class SourceFileCreator {
 
     const filename = Path.basename(filePath);
     const match = /\{[a-zA-Z](\.{2,}|-)[a-zA-Z]\}\.[a-zA-Z0-9]+/g.exec(filename);
+    let sourceFiles: string[];
     if (match) {
       const idx = match[0].indexOf("}");
-      this.createMultiple(
+      sourceFiles = this.createMultiple(
         absoluteFilePath,
         config,
         match[0][1],
@@ -64,10 +65,21 @@ export default class SourceFileCreator {
         problemData
       );
     } else {
-      this.createSingle(absoluteFilePath, config, timeLimitInMS, problemUrl, problemData);
+      sourceFiles = [this.createSingle(absoluteFilePath, config, timeLimitInMS, problemUrl, problemData)];
     }
 
     if (openTerminal) {
+      if (config.editor === "vim") {
+        if (process.stdin.isTTY && process.stdout.isTTY) {
+          const vimArgs = sourceFiles.length > 1 ? ["-p", "--", ...sourceFiles] : ["--", ...sourceFiles];
+          const result = spawnSync("vim", vimArgs, { stdio: "inherit" });
+          if (result.error) {
+            console.error(`Could not start Vim: ${result.error.message}`);
+          }
+          process.exitCode = result.status ?? 1;
+        }
+        return;
+      }
       const command = buildLaunchCommand(config.editor, absoluteFilePath);
       const isWindows = os.type() === "Windows_NT" || os.release().includes("Microsoft");
       if (command) {
@@ -97,13 +109,13 @@ export default class SourceFileCreator {
     timeLimitInMS = 3000,
     problemUrl?: string,
     problemData: Partial<ProblemData> = {}
-  ): void {
+  ): string {
     const langExtension = Util.getExtensionName(filePath);
     const filename = Util.normalizeFileName(Path.basename(filePath));
     filePath = Path.join(Path.dirname(filePath), filename);
     if (fs.existsSync(filePath)) {
       console.info("Source file", filename, "already existed.");
-      return;
+      return filePath;
     }
 
     const langConfig = config.languages[langExtension];
@@ -116,6 +128,7 @@ export default class SourceFileCreator {
 
     fs.writeFileSync(filePath, rendered, "utf8");
     console.info("Source file", filename, "created.");
+    return filePath;
   }
 
   static createMultiple(
@@ -126,7 +139,7 @@ export default class SourceFileCreator {
     timeLimitInMS = 3000,
     problemUrl?: string,
     problemData: Partial<ProblemData> = {}
-  ): void {
+  ): string[] {
     if (start.length != 1 || end.length != 1) {
       throw new Error("incorrect format of start or end, it should be a single character");
     }
@@ -141,8 +154,8 @@ export default class SourceFileCreator {
     for (let i = startCode; i <= endCode; i++) {
       filePaths.push(Path.join(dirname, String.fromCharCode(i) + extension));
     }
-    for (filePath of filePaths) {
-      SourceFileCreator.createSingle(filePath, config, timeLimitInMS, problemUrl, problemData);
-    }
+    return filePaths.map((sourcePath) =>
+      SourceFileCreator.createSingle(sourcePath, config, timeLimitInMS, problemUrl, problemData)
+    );
   }
 }

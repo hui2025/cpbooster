@@ -25,5 +25,7 @@ export interface ICommandCreateArgs extends ICommandGlobalArgs {
 }
 
 export function create(args: ICommandCreateArgs): void {
-  SourceFileCreator.create(args.filePath, Config.read(args.configPath), true);
+  const config = Config.read(args.configPath);
+  config.editor = "vim";
+  SourceFileCreator.create(args.filePath, config, true);
 }

@@ -1,7 +1,7 @@
 {
   "name": "cpbooster",
   "author": "searleser97",
-  "version": "2.6.5",
+  "version": "2.6.6",
   "description": "cpbooster is a cross-platform CLI tool designed to boost competitive programmer's speed during contests by automating various routine tasks",
   "homepage": "https://github.com/searleser97/cpbooster",
   "repository": "github:searleser97/cpbooster",
@@ -19,18 +19,21 @@
   },
   "target": "node",
   "scripts": {
-    "start": "npm run build && node dist/index.js test -h",
+    "start": "node dist/src/index.js",
+    "prestart": "npm run build",
     "start:dev": "nodemon",
-    "build": "rimraf ./dist && ttsc && chmod u+x dist/src/index.js",
+    "build": "rimraf ./dist && ttsc -p tsconfig.build.json && node -e \"require('fs').chmodSync('dist/src/index.js', 0o755)\"",
     "install:dev": "npm run build && npm uninstall cpbooster -g && npm install -g",
     "test": "jest",
     "lint": "eslint . --ext .ts",
     "lint-and-fix": "eslint . --ext .ts --fix",
-    "prepublish": "npm run build",
+    "prepack": "npm run build",
     "version": "npm run build"
   },
   "files": [
-    "*"
+    "dist",
+    "templates",
+    "TEMPLATE_VARIABLES.md"
   ],
   "license": "GPL-3.0-only",
   "devDependencies": {

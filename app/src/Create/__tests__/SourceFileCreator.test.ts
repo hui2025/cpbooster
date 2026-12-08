@@ -4,6 +4,8 @@ import * as Path from "path";
 import Config from "../../Config/Config";
 import SourceFileCreator from "../SourceFileCreator";
 
+const rimraf: { sync(path: string): void } = require("rimraf");
+
 describe("template-driven source creation", () => {
   let directory: string;
   let config: Config;
@@ -19,7 +21,7 @@ describe("template-driven source creation", () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
-    fs.rmdirSync(directory, { recursive: true });
+    rimraf.sync(directory);
   });
 
   it("renders metadata through the public create entry point without prepending headers", () => {
