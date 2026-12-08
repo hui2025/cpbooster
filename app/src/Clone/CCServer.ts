@@ -78,7 +78,7 @@ export default class CCServer {
       if (!fs.existsSync(contestPath)) fs.mkdirSync(contestPath, { recursive: true });
       const FilesPathNoExtension = `${Path.join(contestPath, problemData.name)}`;
       const extension = `.${config.preferredLang}`;
-      const filePath = `${FilesPathNoExtension}${extension}`;
+      const filePath = Util.normalizeFilePath(`${FilesPathNoExtension}${extension}`);
       SourceFileCreator.create(
         filePath,
         config,
